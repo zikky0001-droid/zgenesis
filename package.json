@@ -4,7 +4,7 @@
   "description": "🔥 The Genesis - C*RN Downloader by Dev Zikky Tech",
   "main": "server.js",
   "engines": {
-    "node": "22.x"
+    "node": "24.x"
   },
   "scripts": {
     "start": "node server.js",
