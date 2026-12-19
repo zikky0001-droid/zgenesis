@@ -771,10 +771,11 @@ if (title && title !== 'Untitled') {
     return videos;
 }
 
-// ----- VIDEO DETAILS SCRAPER -----
-
-function scrapeVideoDetails(html) {
-    const details = {
+// ----- EMPTY VIDEO DETAILS TEMPLATE -----
+// Centralised default shape. Every caller now allocates the same field set,
+// which makes diagnostics and caching predictable.
+function createEmptyVideoDetails() {
+    return {
         title: 'Untitled',
         uploader: 'Unknown',
         duration: '00:00',
@@ -787,8 +788,15 @@ function scrapeVideoDetails(html) {
         thumbnail: '',
         videoUrl: '#',
         downloadUrl: '#',
+        canonicalUrl: null,   // ← site-declared canonical URL (JSON-LD @id/url or <link rel="canonical">)
         relatedVideos: []
     };
+}
+
+// ----- VIDEO DETAILS SCRAPER -----
+
+function scrapeVideoDetails(html) {
+    const details = createEmptyVideoDetails();
     
    // Extract title
 const titleMatch = html.match(/<div class="video-title">\s*<strong>([^<]+)<\/strong>/);
@@ -892,10 +900,26 @@ if (jsonLdMatch) {
                 }
             }
         }
+
+        // Canonical URL as declared by the page itself (JSON-LD @id / url).
+        // This is a hint only; it is used by getVideoDetailsByUrl() as a
+        // fallback when the incoming URL shape does not resolve to a video.
+        if (typeof jsonData['@id'] === 'string' && jsonData['@id']) {
+            details.canonicalUrl = decodeText(jsonData['@id']);
+        } else if (typeof jsonData.url === 'string' && jsonData.url) {
+            details.canonicalUrl = decodeText(jsonData.url);
+        }
         
     } catch (e) {
         console.error('JSON-LD parse error:', e.message);
     }
+}
+
+// Canonical URL fallback: <link rel="canonical" href="...">
+// Some pages do not expose a canonical in JSON-LD but do in the <head>.
+const canonicalLinkMatch = html.match(/<link\s+[^>]*rel=["']canonical["'][^>]*href=["']([^"']+)["'][^>]*>/i);
+if (canonicalLinkMatch) {
+    details.canonicalUrl = decodeText(canonicalLinkMatch[1]);
 }
 
 // ✅ FALLBACK: If contentUrl is missing, try to find video URL in the page
@@ -1606,6 +1630,13 @@ async function fetchSupportedVideoPage(startUrl) {
 // Match the working Render behavior: the website and public API share the same
 // URL cleaning, fetching, cache and scraping path. SUPPORTED_DOMAINS enforcement
 // remains opt-in (false by default), rather than being silently forced on Vercel.
+//
+// Fallback chain (in order, first success wins):
+//   1. The URL exactly as received (after cleanUrlForScraping).
+//   2. swapToVideoHost() — alternate host, same path (existing behaviour).
+//   3. The page's own declared canonical URL (JSON-LD @id/url or <link rel="canonical">).
+//   4. VIDEO_URL + videoId + "/" — id-based canonical rebuild.
+// The original URL is always preserved in details.requestedUrl for diagnostics.
 async function getVideoDetailsByUrl(rawUrl, options = {}) {
     if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
         const error = new Error('Video URL required');
@@ -1613,7 +1644,8 @@ async function getVideoDetailsByUrl(rawUrl, options = {}) {
         throw error;
     }
 
-    let videoUrl = cleanUrlForScraping(rawUrl.trim());
+    const incomingUrl = rawUrl.trim();
+    let videoUrl = cleanUrlForScraping(incomingUrl);
     const fetchPage = options.fetchPage || fetchVideoPage;
 
     // Preserve Render's optional strict-domain check. It is disabled by default.
@@ -1630,10 +1662,18 @@ async function getVideoDetailsByUrl(rawUrl, options = {}) {
         return cached;
     }
 
-    const html = await fetchPage(videoUrl);
-    let details = scrapeVideoDetails(html);
+    let details = createEmptyVideoDetails();
+    let html = null;
 
-    // Use the same alternate-host retry as the website player.
+    // ---- Attempt 1: the URL exactly as received ----
+    try {
+        html = await fetchPage(videoUrl);
+        details = scrapeVideoDetails(html);
+    } catch (err) {
+        debugLog(`Initial fetch failed for ${describeMediaUrl(videoUrl)}: ${err.message}`);
+    }
+
+    // ---- Fallback A: alternate host (existing behaviour) ----
     if (!details.videoUrl || details.videoUrl === '#') {
         const altUrl = swapToVideoHost(videoUrl);
         if (altUrl && (!options.enforceSupportedHost || isSupportedHost(altUrl))) {
@@ -1654,8 +1694,51 @@ async function getVideoDetailsByUrl(rawUrl, options = {}) {
         }
     }
 
+    // ---- Fallback B: the page's own declared canonical URL ----
+    if ((!details.videoUrl || details.videoUrl === '#') && details.canonicalUrl) {
+        const cleanedCanonical = cleanUrlForScraping(details.canonicalUrl);
+        if (cleanedCanonical && cleanedCanonical !== videoUrl &&
+            (!ENFORCE_DOMAIN_CHECK || isSupportedHost(cleanedCanonical))) {
+            try {
+                debugLog(`Trying page-declared canonical: ${describeMediaUrl(cleanedCanonical)}`);
+                const htmlCanonical = await fetchPage(cleanedCanonical);
+                const detailsCanonical = scrapeVideoDetails(htmlCanonical);
+                if (detailsCanonical.videoUrl && detailsCanonical.videoUrl !== '#') {
+                    details = detailsCanonical;
+                    videoUrl = cleanedCanonical;
+                    debugLog('🔁 Canonical retry succeeded');
+                }
+            } catch (canonicalErr) {
+                debugLog(`Canonical retry failed: ${canonicalErr.message}`);
+            }
+        }
+    }
+
+    // ---- Fallback C: rebuild canonical URL from the video ID ----
+    if (!details.videoUrl || details.videoUrl === '#') {
+        const videoId = getVideoIdFromUrl(videoUrl);
+        if (videoId) {
+            const idBasedUrl = `${URLS.VIDEO}${videoId}/`;
+            if (idBasedUrl !== videoUrl) {
+                try {
+                    debugLog(`Trying video-ID canonical: ${describeMediaUrl(idBasedUrl)}`);
+                    const htmlId = await fetchPage(idBasedUrl);
+                    const detailsId = scrapeVideoDetails(htmlId);
+                    if (detailsId.videoUrl && detailsId.videoUrl !== '#') {
+                        details = detailsId;
+                        videoUrl = idBasedUrl;
+                        debugLog('🔁 Video-ID retry succeeded');
+                    }
+                } catch (idErr) {
+                    debugLog(`Video-ID retry failed: ${idErr.message}`);
+                }
+            }
+        }
+    }
+
     details.id = getVideoIdFromUrl(videoUrl) || 'unknown';
     details.url = videoUrl;
+    details.requestedUrl = incomingUrl;   // preserved for diagnostics
     setCached(cacheKey, details);
     return details;
 }
@@ -1896,6 +1979,7 @@ app.get('/api/debug/video', async (req, res) => {
         report.hasVideoUrl = !!(details.videoUrl && details.videoUrl !== '#');
         report.video = describeMediaUrl(details.videoUrl);
         report.title = details.title;
+        report.canonicalUrl = details.canonicalUrl;
         report.relatedCount = details.relatedVideos.length;
         report.relatedSample = details.relatedVideos.slice(0, 2).map(v => v.url);
 
