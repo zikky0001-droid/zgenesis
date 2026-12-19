@@ -1,6 +1,5 @@
 // ============================================
 // THE GENESIS - FRONTEND LOGIC
-// By Dev Zikky Tech
 // ============================================
 
 // ============== STATE ==============
@@ -508,7 +507,7 @@ window.__genesis = {
 };
 
 console.log('🔥 The Genesis loaded successfully!');
-console.log('📚 Dev Zikky Tech');
+console.log('📨By  DEV Z 🥷');
 console.log('💡 Press Ctrl+K to search');
 
 
