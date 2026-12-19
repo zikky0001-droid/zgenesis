@@ -21,31 +21,23 @@ const { AsyncLocalStorage } = require('async_hooks');
 // ============================================
 // 1.5 🔐 ENV LOADING (local .env support)
 // ============================================
-// On hosted platforms, environment variables are injected by the platform - nothing to do.
-// Locally, a .env file is loaded if present. Real env vars always win.
 (function loadDotEnv() {
     try {
         const envFile = path.join(__dirname, '.env');
         if (!fs.existsSync(envFile)) return;
         if (typeof process.loadEnvFile === 'function') {
-            process.loadEnvFile(envFile);          // Node 20.12+ / 21.7+
+            process.loadEnvFile(envFile);
         } else {
-            require('dotenv').config({ path: envFile }); // optional fallback
+            require('dotenv').config({ path: envFile });
         }
-    } catch (e) {
-        // .env is optional - never crash because of it
-    }
+    } catch (e) {}
 })();
 
 const app = express();
-// Pretty-print every Express JSON response consistently (two-space indentation).
 app.set('json spaces', 2);
-// Trust the hosting platform's proxy hop so req.ip resolves to the visitor IP.
 app.set('trust proxy', 1);
 const PORT = process.env.PORT || 10000;
 
-// DEBUG_LOGS is a source-level switch: false = errors only; true = verbose diagnostics.
-// No additional environment variable is required.
 const DEBUG_LOGS = false;
 function debugLog(...args) {
     if (DEBUG_LOGS) console.log('[THE-GENESIS:DEBUG]', new Date().toISOString(), ...args);
@@ -60,14 +52,9 @@ function describeConfiguredEndpoint(value) {
     }
 }
 
-
 // ============================================
 // 2. ⚙️ GLOBAL CONFIGURATION & CONSTANTS
 // ============================================
-
-// ----- ENV PARSING HELPERS -----
-// Tolerant on purpose: handles stray quotes, spaces, brackets and newlines
-// so a slightly messy value on Render can never take the site down.
 
 function cleanEnv(name) {
     const raw = process.env[name];
@@ -126,7 +113,6 @@ function envList(name, fallback) {
     return { value: items, source: 'env' };
 }
 
-// "from=to,from2=to2"  ->  [['from','to'], ['from2','to2']]
 function envPairs(name, fallback) {
     const raw = cleanEnv(name);
     if (!raw) return { value: fallback, source: 'default' };
@@ -143,8 +129,6 @@ function envPairs(name, fallback) {
     return { value: pairs, source: 'env' };
 }
 
-
-// ----- URL CONSTANTS (from env, defaults = your original values) -----
 const _BASE   = envUrl('BASE_URL',   'https://amp.ccxx.com/',        { trailingSlash: true });
 const _SEARCH = envUrl('SEARCH_URL', 'https://amp.ccxx.com/search/', { trailingSlash: true });
 const _VIDEO  = envUrl('VIDEO_URL',  'https://www.ccxx.com/video-');
@@ -157,14 +141,9 @@ const URLS = {
     API: _API.value
 };
 
-// Origin used to complete relative thumbnail / video links
 const BASE_ORIGIN = new URL(URLS.BASE).origin;
-
-// Origin of the real video pages (taken from VIDEO_URL) - related-video links use this
 const VIDEO_ORIGIN = new URL(URLS.VIDEO).origin;
 
-// If a link points at another host (e.g. the AMP host), return the same path on the
-// VIDEO_URL host so we can retry there. Returns null if already on that host.
 function swapToVideoHost(url) {
     try {
         const u = new URL(url);
@@ -178,7 +157,6 @@ function swapToVideoHost(url) {
     }
 }
 
-// ----- SUPPORTED DOMAINS (from env, comma-separated) -----
 const _DOMAINS = envList('SUPPORTED_DOMAINS', [
     'amp.ccxx.com',
     'ccxx.com',
@@ -187,13 +165,7 @@ const _DOMAINS = envList('SUPPORTED_DOMAINS', [
     'txnhh.com'
 ]);
 const SUPPORTED_DOMAINS = _DOMAINS.value;
-
-// Match the working Render deployment: domain enforcement is opt-in and defaults
-// to off. Do not require an additional Vercel environment variable.
 const ENFORCE_DOMAIN_CHECK = false;
-
-// ----- BUILT-IN HOST ALIAS -----
-// No HOST_REWRITES environment variable is required. Preserve the existing alias behavior.
 const HOST_REWRITES = [['txnhh.com', 'ccxx.com']];
 
 function isSupportedHost(url) {
@@ -205,9 +177,6 @@ function isSupportedHost(url) {
     }
 }
 
-// Video and scraper diagnostics use the single DEBUG_LOGS switch declared at startup.
-
-// Safe one-line description of a signed media URL (hides the token, shows expiry)
 function describeMediaUrl(u) {
     if (!u || u === '#') return '(none)';
     try {
@@ -224,20 +193,17 @@ function describeMediaUrl(u) {
     }
 }
 
-// ----- CACHE CONSTANTS -----
 const CACHE = {
-    TTL: 1 * 60 * 1000,           // 1 minute in milliseconds
-    CLEANUP_INTERVAL: 1 * 60 * 1000 // Lazy cleanup check on requests
+    TTL: 1 * 60 * 1000,
+    CLEANUP_INTERVAL: 1 * 60 * 1000
 };
 
-// ----- TIMEOUT CONSTANTS -----
 const TIMEOUTS = {
-    REQUEST: 30000,       // Maximum duration for one upstream request
-    SCRAPE: 165000,       // Overall incoming-request deadline (all retries included)
-    DOWNLOAD: 60000      // Maximum duration for one upstream download request
+    REQUEST: 30000,
+    SCRAPE: 165000,
+    DOWNLOAD: 60000
 };
 
-// One deadline is shared by every upstream request made during an incoming request.
 const requestContext = new AsyncLocalStorage();
 axios.interceptors.request.use(config => {
     const context = requestContext.getStore();
@@ -255,14 +221,12 @@ axios.interceptors.request.use(config => {
     return config;
 });
 
-// ----- LIMIT CONSTANTS -----
 const LIMITS = {
     MAX_VIDEOS: 30,
-    MAX_FILE_SIZE: 200 * 1024 * 1024, // 200MB
+    MAX_FILE_SIZE: 200 * 1024 * 1024,
     MAX_PAGES: 10
 };
 
-// ----- REQUEST HEADERS -----
 const HEADERS = {
     USER_AGENT: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
     ACCEPT: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
@@ -270,15 +234,12 @@ const HEADERS = {
     ACCEPT_ENCODING: 'gzip, deflate, br'
 };
 
-// Video pages/streams use REAL header names (HEADERS above has underscore keys
-// that axios does not send as User-Agent/Accept). Home & search keep HEADERS as-is.
 const VIDEO_HEADERS = {
     'User-Agent': HEADERS.USER_AGENT,
     'Accept': HEADERS.ACCEPT,
     'Accept-Language': HEADERS.ACCEPT_LANGUAGE
 };
 
-// ----- FILE PATHS -----
 const PATHS = {
     TEMP: path.join(__dirname, 'temp'),
     CACHE: path.join(__dirname, 'temp/cache'),
@@ -286,7 +247,6 @@ const PATHS = {
     LOGS: path.join(__dirname, 'logs')
 };
 
-// ----- MIME TYPES -----
 const MIME_TYPES = {
     HTML: 'text/html',
     JSON: 'application/json',
@@ -299,8 +259,6 @@ const MIME_TYPES = {
 // ============================================
 // 3. 🧰 UTILITY FUNCTIONS (HELPERS)
 // ============================================
-
-// ----- DECODING FUNCTIONS -----
 
 function decodeUnicode(text) {
     if (!text) return text;
@@ -370,8 +328,6 @@ function decodeText(text) {
     return decodeHtmlEntities(decodeUnicode(text));
 }
 
-// ----- FORMATTING FUNCTIONS -----
-
 function formatFileSize(bytes) {
     if (bytes === 0) return '0 B';
     const k = 1024;
@@ -383,13 +339,11 @@ function formatFileSize(bytes) {
 function formatDuration(duration) {
     if (!duration || duration === 'N/A') return '00:00';
     
-    // Remove "00h " if present
     let formatted = duration.replace(/^00h\s*/, '');
     formatted = formatted.replace(/^00 hour,?\s*/i, '');
     formatted = formatted.replace(/^0+(\d+)/, '$1');
     formatted = formatted.trim();
     
-    // Handle "X minutes, Y seconds" format
     if (formatted.includes('minute') || formatted.includes('second')) {
         formatted = formatted
             .replace(/minutes?/g, 'mins')
@@ -397,22 +351,18 @@ function formatDuration(duration) {
             .replace(/hours?/g, 'hrs');
     }
     
-    // Handle "X min Y s" format
     if (formatted.match(/(\d+)\s*min\s*(\d+)\s*s/)) {
         formatted = formatted.replace(/(\d+)\s*min\s*(\d+)\s*s/, '$1 mins, $2 secs');
     }
     
-    // Handle "Xmin Ys" format
     if (formatted.match(/(\d+)min\s*(\d+)s/)) {
         formatted = formatted.replace(/(\d+)min\s*(\d+)s/, '$1 mins, $2 secs');
     }
     
-    // Handle just "Xmin" format
     if (formatted.match(/^(\d+)min$/)) {
         formatted = formatted.replace(/(\d+)min/, '$1 mins');
     }
     
-    // Handle just "Xs" format
     if (formatted.match(/^(\d+)s$/)) {
         formatted = formatted.replace(/(\d+)s/, '$1 secs');
     }
@@ -439,82 +389,136 @@ function getVideoIdFromUrl(url) {
     }
 }
 
-// ----- URL CLEANING -----
+// Parse a video URL into origin, video id and trailing slug.
+// Drops numeric / THUMBNUM placeholder segments that are not real video IDs.
+function extractVideoPathParts(url) {
+    try {
+        const u = new URL(url);
+        const match = u.pathname.match(/\/video-([a-zA-Z0-9]+)(?:\/(.*))?$/i);
+        if (!match) return null;
 
+        const id = match[1];
+        const rest = (match[2] || '').replace(/\/+$/, '');
+        const rawSegments = rest ? rest.split('/').filter(Boolean) : [];
+        const cleanedSegments = rawSegments.filter(seg =>
+            !/^\d+$/.test(seg) && seg.toUpperCase() !== 'THUMBNUM'
+        );
+        const slug = cleanedSegments.length ? cleanedSegments[cleanedSegments.length - 1] : '';
+
+        return { origin: u.origin, host: u.host, id, slug, rawSegments, cleanedSegments };
+    } catch (e) {
+        return null;
+    }
+}
+
+// Always strip /<digits>/THUMBNUM/ artifact segments, even if the host is
+// not listed in SUPPORTED_DOMAINS (e.g. thnxxvideos.me gallery links).
 function cleanVideoUrl(url, title) {
     if (!url) return url;
-    
+
     try {
-        // Check if it's a supported domain
-        const isSupported = SUPPORTED_DOMAINS.some(domain => url.includes(domain));
-        if (!isSupported) return url;
-        
         // Remove double slashes
         url = url.replace(/(https?:\/\/[^\/]+)\/+/g, '$1/');
         url = url.replace(/([^:])\/+/g, '$1/');
-        
-        // Extract base domain and video ID
-        const match = url.match(/(https?:\/\/[^\/]+\/video-[a-zA-Z0-9]+)/);
-        
-        if (match && match[1]) {
-            let baseUrl = match[1];
-            
-            if (title && title !== 'Untitled') {
-                const slug = title
+
+        const parts = extractVideoPathParts(url);
+        if (parts) {
+            const baseUrl = `${parts.origin}/video-${parts.id}`;
+            let slug = parts.slug;
+
+            if (!slug && title && title !== 'Untitled') {
+                slug = title
                     .toLowerCase()
                     .replace(/[^a-z0-9\s-]/g, '')
                     .replace(/\s+/g, '_')
                     .replace(/_+/g, '_')
                     .replace(/^_+|_+$/g, '')
                     .trim();
-                
-                if (slug.length > 0) {
-                    return `${baseUrl}/${slug}`;
-                }
+            }
+
+            if (slug) {
+                return `${baseUrl}/${slug}`;
             }
             return baseUrl;
         }
-        
-        // Fallback cleaning
+
+        // Fallback cleaning for non-standard paths
         let cleaned = url;
         cleaned = cleaned.replace(/\/THUMBNUM\/[^\/]+$/, '');
         cleaned = cleaned.replace(/\/[0-9]+\/$/, '/');
         cleaned = cleaned.replace(/\/[0-9]+$/, '');
         cleaned = cleaned.replace(/\/$/, '');
         cleaned = cleaned.replace(/([^:])\/+/g, '$1/');
-        
+
         return cleaned || url;
     } catch (e) {
         return url;
     }
 }
 
-// ===== NEW: CLEAN URL FOR SCRAPING =====
 function cleanUrlForScraping(url) {
     if (!url) return url;
     
     try {
-        // Remove query parameters
         let cleanUrl = url.split('?')[0];
-        
-        // Remove fragments
         cleanUrl = cleanUrl.split('#')[0];
-        
-        // Remove trailing slash
         cleanUrl = cleanUrl.replace(/\/$/, '');
         
-        // Apply host rewrites (default: txnhh.com -> ccxx.com)
         for (const [from, to] of HOST_REWRITES) {
             cleanUrl = cleanUrl.split(from).join(to);
         }
         
-        // Ensure HTTPS
         cleanUrl = cleanUrl.replace(/^http:/, 'https:');
-        
         return cleanUrl;
     } catch (e) {
         return url;
     }
+}
+
+// Build ordered, deduplicated candidate URLs to try for a video page.
+function buildVideoUrlCandidates(rawUrl) {
+    const candidates = [];
+    const seen = new Set();
+
+    const add = (candidate) => {
+        if (!candidate) return;
+        const normalized = cleanUrlForScraping(candidate);
+        if (!normalized || seen.has(normalized)) return;
+        seen.add(normalized);
+        candidates.push(normalized);
+    };
+
+    // 1. URL as received
+    add(rawUrl);
+
+    const parts = extractVideoPathParts(rawUrl);
+    if (parts) {
+        // 2. Short slug URL on the ORIGINAL host (matches working search format)
+        if (parts.slug) {
+            add(`${parts.origin}/video-${parts.id}/${parts.slug}`);
+        }
+        // 3. Short ID-only URL on the ORIGINAL host
+        add(`${parts.origin}/video-${parts.id}/`);
+
+        // 4. Same short candidates on the VIDEO_URL host (if different)
+        try {
+            const videoOrigin = new URL(URLS.VIDEO).origin;
+            if (videoOrigin !== parts.origin) {
+                if (parts.slug) add(`${videoOrigin}/video-${parts.id}/${parts.slug}`);
+                add(`${videoOrigin}/video-${parts.id}/`);
+            }
+        } catch (_) {}
+    }
+
+    // 5. Existing alternate-host swap
+    const alt = swapToVideoHost(rawUrl);
+    if (alt) add(alt);
+
+    // 6. Configured VIDEO_URL + video id
+    const videoId = getVideoIdFromUrl(rawUrl);
+    if (videoId) add(`${URLS.VIDEO}${videoId}/`);
+
+    return candidates;
 }
 
 // ============================================
@@ -522,8 +526,6 @@ function cleanUrlForScraping(url) {
 // ============================================
 
 const cache = new Map();
-
-// ----- CACHE OPERATIONS -----
 
 function getCached(key) {
     if (!cache.has(key)) return null;
@@ -557,27 +559,20 @@ function clearCache() {
 
 function cleanExpiredCache(now = Date.now()) {
     let count = 0;
-    
     for (const [key, entry] of cache) {
         if (now - entry.timestamp > CACHE.TTL) {
             cache.delete(key);
             count++;
         }
     }
-    
-    if (count > 0) {
-        debugLog(`Cleaned ${count} expired cache entries.`);
-    }
+    if (count > 0) debugLog(`Cleaned ${count} expired cache entries.`);
 }
-
-// ----- CACHE KEYS -----
 
 function getCacheKey(url, params = {}) {
     const paramStr = Object.keys(params).sort().map(k => `${k}=${params[k]}`).join('&');
     return paramStr ? `${url}?${paramStr}` : url;
 }
 
-// Cleanup is request-triggered: no background interval is required on serverless instances.
 let lastCacheCleanup = 0;
 function cleanupCacheOnRequest() {
     const now = Date.now();
@@ -589,8 +584,6 @@ function cleanupCacheOnRequest() {
 // ============================================
 // 5. 🌐 SCRAPING LOGIC
 // ============================================
-
-// ----- FETCH FUNCTIONS -----
 
 async function fetchPage(url) {
     try {
@@ -606,7 +599,6 @@ async function fetchPage(url) {
     }
 }
 
-// Fetch a VIDEO page with real browser headers + detailed logging
 async function fetchVideoPage(url, info = {}) {
     const t0 = Date.now();
     debugLog(`GET video page: ${describeMediaUrl(url)}`);
@@ -637,7 +629,6 @@ async function fetchVideoPage(url, info = {}) {
     }
 }
 
-// Test the CDN link the way a browser would (without / with our site as Referer)
 async function probeMediaUrl(mediaUrl) {
     const results = [];
     let siteReferer = '';
@@ -673,12 +664,8 @@ async function probeMediaUrl(mediaUrl) {
     return results;
 }
 
-// ----- VIDEO SCRAPER -----
-
 function scrapeVideos(html, sourceUrl) {
     const videos = [];
-    
-    // Find all video containers
     const videoRegex = /<div class="video">(.*?)<\/div>\s*(?=<div class="video">|$)/gs;
     let match;
     let index = 0;
@@ -686,94 +673,65 @@ function scrapeVideos(html, sourceUrl) {
     while ((match = videoRegex.exec(html)) !== null) {
         index++;
         const videoBlock = match[1];
-        
         if (!videoBlock || videoBlock.trim().length < 50) continue;
         
-        // Extract video URL - this already gets the FULL URL from the page
-let videoUrl = null;
-const urlMatch = videoBlock.match(/<div class="video-thumb">\s*<a\s+href="([^"]+)"[^>]*>/);
-if (urlMatch) {
-    videoUrl = urlMatch[1]; 
-}
+        let videoUrl = null;
+        const urlMatch = videoBlock.match(/<div class="video-thumb">\s*<a\s+href="([^"]+)"[^>]*>/);
+        if (urlMatch) videoUrl = urlMatch[1];
         
-        // Extract thumbnail
         let thumbnail = null;
         const thumbMatch = videoBlock.match(/<amp-img[^>]+src="([^"]+)"[^>]*>/);
-        if (thumbMatch) {
-            thumbnail = thumbMatch[1];
-        }
+        if (thumbMatch) thumbnail = thumbMatch[1];
         
-        // Extract title
         let title = null;
         const titlePatterns = [
             /<p class="title">\s*<a[^>]+title="([^"]+)"[^>]*>/,
             /<p class="title">\s*<a[^>]*>([^<]+)<\/a>/,
             /<div class="thumb-under">.*?<a[^>]+title="([^"]+)"[^>]*>/s
         ];
-        
         for (const pattern of titlePatterns) {
-            const match = videoBlock.match(pattern);
-            if (match) {
-                title = match[1].trim();
-                break;
-            }
+            const m = videoBlock.match(pattern);
+            if (m) { title = m[1].trim(); break; }
         }
         title = title || 'Untitled';
         
-        // Extract uploader
         let uploader = null;
         const uploaderMatch = videoBlock.match(/<a class="uploader"[^>]*>([^<]+)<\/a>/);
-        if (uploaderMatch) {
-            uploader = uploaderMatch[1].trim();
-        }
+        if (uploaderMatch) uploader = uploaderMatch[1].trim();
         
-        // Extract length
         let length = 'N/A';
         const lengthMatch = videoBlock.match(/<div class="length">([^<]+)<\/div>/);
-        if (lengthMatch) {
-            length = lengthMatch[1].trim();
-        }
+        if (lengthMatch) length = lengthMatch[1].trim();
         
-        // Extract quality
         let quality = 'N/A';
         const qualityMatch = videoBlock.match(/<span class="video-hd">([^<]+)<\/span>/);
-        if (qualityMatch) {
-            quality = qualityMatch[1].trim();
-        }
+        if (qualityMatch) quality = qualityMatch[1].trim();
         
-        // Extract views
-let views = 'N/A';
-const viewsMatch = videoBlock.match(/<div class="views">([^<]+)<\/div>/);
-if (viewsMatch) {
-    views = viewsMatch[1].trim();
-}
+        let views = 'N/A';
+        const viewsMatch = videoBlock.match(/<div class="views">([^<]+)<\/div>/);
+        if (viewsMatch) views = viewsMatch[1].trim();
 
-// Clean URL
-if (videoUrl) {
-    videoUrl = cleanVideoUrl(videoUrl, title);
-}
+        if (videoUrl) {
+            videoUrl = cleanVideoUrl(videoUrl, title);
+        }
 
-// ✅ Store the FULL URL (with title slug) - NOT just the ID
-if (title && title !== 'Untitled') {
-    videos.push({
-        id: getVideoIdFromUrl(videoUrl) || `video_${index}`,
-        url: videoUrl || '#',   // ✅ This is the FULL URL with slug
-        thumbnail: thumbnail || '',
-        title: decodeText(title),
-        uploader: uploader || 'Unknown',
-        duration: length,
-        quality: quality,
-        views: views
-    });
-}
-}
+        if (title && title !== 'Untitled') {
+            videos.push({
+                id: getVideoIdFromUrl(videoUrl) || `video_${index}`,
+                url: videoUrl || '#',
+                thumbnail: thumbnail || '',
+                title: decodeText(title),
+                uploader: uploader || 'Unknown',
+                duration: length,
+                quality: quality,
+                views: views
+            });
+        }
+    }
     
     return videos;
 }
 
-// ----- EMPTY VIDEO DETAILS TEMPLATE -----
-// Centralised default shape. Every caller now allocates the same field set,
-// which makes diagnostics and caching predictable.
 function createEmptyVideoDetails() {
     return {
         title: 'Untitled',
@@ -788,152 +746,117 @@ function createEmptyVideoDetails() {
         thumbnail: '',
         videoUrl: '#',
         downloadUrl: '#',
-        canonicalUrl: null,   // ← site-declared canonical URL (JSON-LD @id/url or <link rel="canonical">)
+        canonicalUrl: null,
         relatedVideos: []
     };
 }
 
-// ----- VIDEO DETAILS SCRAPER -----
-
 function scrapeVideoDetails(html) {
     const details = createEmptyVideoDetails();
     
-   // Extract title
-const titleMatch = html.match(/<div class="video-title">\s*<strong>([^<]+)<\/strong>/);
-if (titleMatch) {
-    details.title = decodeText(titleMatch[1].trim());  // ✅ decodeText() must be called
-}
-    
-// Extract uploader, duration, quality from metadata
-const metadataSpanMatch = html.match(/<span class="metadata">(.*?)<\/span>/s);
-if (metadataSpanMatch) {
-    const metaContent = metadataSpanMatch[1];
-    
-    const uploaderMatch = metaContent.match(/<a class="gold-plate"[^>]*>([^<]+)<\/a>/);
-    if (uploaderMatch) {
-        details.uploader = decodeText(uploaderMatch[1].trim());  // ✅ decodeText() here too
+    const titleMatch = html.match(/<div class="video-title">\s*<strong>([^<]+)<\/strong>/);
+    if (titleMatch) {
+        details.title = decodeText(titleMatch[1].trim());
     }
+    
+    const metadataSpanMatch = html.match(/<span class="metadata">(.*?)<\/span>/s);
+    if (metadataSpanMatch) {
+        const metaContent = metadataSpanMatch[1];
+        
+        const uploaderMatch = metaContent.match(/<a class="gold-plate"[^>]*>([^<]+)<\/a>/);
+        if (uploaderMatch) {
+            details.uploader = decodeText(uploaderMatch[1].trim());
+        }
         
         const durationMatch = metaContent.match(/(\d+min)/);
-        if (durationMatch) {
-            details.duration = durationMatch[1];
-        }
+        if (durationMatch) details.duration = durationMatch[1];
         
         const qualityMatch = metaContent.match(/(\d+p)/);
-        if (qualityMatch) {
-            details.quality = qualityMatch[1];
-        }
+        if (qualityMatch) details.quality = qualityMatch[1];
     }
     
-   // Extract rating, likes, dislikes
-const ratingMatch = html.match(/<span class="rating-box value">([^<]+)<\/span>/);
-if (ratingMatch) {
-    details.rating = ratingMatch[1].trim();
-}
+    const ratingMatch = html.match(/<span class="rating-box value">([^<]+)<\/span>/);
+    if (ratingMatch) details.rating = ratingMatch[1].trim();
 
-const likesMatch = html.match(/<a class="vote-action-good[^>]*>.*?<span class="value">([^<]+)<\/span>/s);
-if (likesMatch) {
-    details.likes = likesMatch[1].trim();
-}
+    const likesMatch = html.match(/<a class="vote-action-good[^>]*>.*?<span class="value">([^<]+)<\/span>/s);
+    if (likesMatch) details.likes = likesMatch[1].trim();
 
-const dislikesMatch = html.match(/<a class="vote-action-bad[^>]*>.*?<span class="value">([^<]+)<\/span>/s);
-if (dislikesMatch) {
-    details.dislikes = dislikesMatch[1].trim();
-}
+    const dislikesMatch = html.match(/<a class="vote-action-bad[^>]*>.*?<span class="value">([^<]+)<\/span>/s);
+    if (dislikesMatch) details.dislikes = dislikesMatch[1].trim();
 
-// Extract from JSON-LD
-const jsonLdMatch = html.match(/<script type="application\/ld\+json">(.*?)<\/script>/s);
-if (jsonLdMatch) {
-    try {
-        const jsonData = JSON.parse(jsonLdMatch[1]);
-        
-        if (jsonData.interactionStatistic) {
-            details.views = jsonData.interactionStatistic.userInteractionCount?.toLocaleString() || 'N/A';
-        }
-        
-        if (jsonData.thumbnailUrl && jsonData.thumbnailUrl.length > 0) {
-            details.thumbnail = jsonData.thumbnailUrl[0];
-        }
-        
-        if (jsonData.duration) {
-            const durMatch = jsonData.duration.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
-            if (durMatch) {
-                let hours = durMatch[1] ? `${durMatch[1]} hour${durMatch[1] > 1 ? 's' : ''}` : '';
-                let mins = durMatch[2] ? `${durMatch[2]} minute${durMatch[2] > 1 ? 's' : ''}` : '';
-                let secs = durMatch[3] ? `${durMatch[3]} second${durMatch[3] > 1 ? 's' : ''}` : '';
-                
-                let formatted = '';
-                if (hours) formatted += hours;
-                if (mins) {
-                    if (formatted) formatted += ', ';
-                    formatted += mins;
-                }
-                if (secs) {
-                    if (formatted) formatted += ', ';
-                    formatted += secs;
-                }
-                
-                if (formatted) details.duration = formatted;
-            }
-        }
-        
-        // ✅ Extract video URL & download URL - INSIDE try block
-        if (jsonData.contentUrl) {
-            details.videoUrl = jsonData.contentUrl;
+    const jsonLdMatch = html.match(/<script type="application\/ld\+json">(.*?)<\/script>/s);
+    if (jsonLdMatch) {
+        try {
+            const jsonData = JSON.parse(jsonLdMatch[1]);
             
-            if (jsonData.contentUrl.includes('&download=')) {
-                details.downloadUrl = jsonData.contentUrl;
-            } else {
-                const filename = details.title
-                    .toLowerCase()
-                    .replace(/[^a-z0-9]/g, '_')
-                    .replace(/_+/g, '_')
-                    .trim();
-                
-                const baseUrl = jsonData.contentUrl.split('?')[0];
-                const securePart = jsonData.contentUrl.split('?')[1];
-                
-                if (baseUrl && securePart) {
-                    details.downloadUrl = `${baseUrl}?${securePart}&download=ccxx_${filename}_SD.mp4`;
-                } else {
-                    details.downloadUrl = jsonData.contentUrl;
+            if (jsonData.interactionStatistic) {
+                details.views = jsonData.interactionStatistic.userInteractionCount?.toLocaleString() || 'N/A';
+            }
+            
+            if (jsonData.thumbnailUrl && jsonData.thumbnailUrl.length > 0) {
+                details.thumbnail = jsonData.thumbnailUrl[0];
+            }
+            
+            if (jsonData.duration) {
+                const durMatch = jsonData.duration.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
+                if (durMatch) {
+                    let hours = durMatch[1] ? `${durMatch[1]} hour${durMatch[1] > 1 ? 's' : ''}` : '';
+                    let mins = durMatch[2] ? `${durMatch[2]} minute${durMatch[2] > 1 ? 's' : ''}` : '';
+                    let secs = durMatch[3] ? `${durMatch[3]} second${durMatch[3] > 1 ? 's' : ''}` : '';
+                    
+                    let formatted = '';
+                    if (hours) formatted += hours;
+                    if (mins) { if (formatted) formatted += ', '; formatted += mins; }
+                    if (secs) { if (formatted) formatted += ', '; formatted += secs; }
+                    if (formatted) details.duration = formatted;
                 }
             }
+            
+            if (jsonData.contentUrl) {
+                details.videoUrl = jsonData.contentUrl;
+                
+                if (jsonData.contentUrl.includes('&download=')) {
+                    details.downloadUrl = jsonData.contentUrl;
+                } else {
+                    const filename = details.title
+                        .toLowerCase()
+                        .replace(/[^a-z0-9]/g, '_')
+                        .replace(/_+/g, '_')
+                        .trim();
+                    
+                    const baseUrl = jsonData.contentUrl.split('?')[0];
+                    const securePart = jsonData.contentUrl.split('?')[1];
+                    
+                    if (baseUrl && securePart) {
+                        details.downloadUrl = `${baseUrl}?${securePart}&download=ccxx_${filename}_SD.mp4`;
+                    } else {
+                        details.downloadUrl = jsonData.contentUrl;
+                    }
+                }
+            }
+
+            if (typeof jsonData['@id'] === 'string' && jsonData['@id']) {
+                details.canonicalUrl = decodeText(jsonData['@id']);
+            } else if (typeof jsonData.url === 'string' && jsonData.url) {
+                details.canonicalUrl = decodeText(jsonData.url);
+            }
+        } catch (e) {
+            console.error('JSON-LD parse error:', e.message);
         }
-
-        // Canonical URL as declared by the page itself (JSON-LD @id / url).
-        // This is a hint only; it is used by getVideoDetailsByUrl() as a
-        // fallback when the incoming URL shape does not resolve to a video.
-        if (typeof jsonData['@id'] === 'string' && jsonData['@id']) {
-            details.canonicalUrl = decodeText(jsonData['@id']);
-        } else if (typeof jsonData.url === 'string' && jsonData.url) {
-            details.canonicalUrl = decodeText(jsonData.url);
-        }
-        
-    } catch (e) {
-        console.error('JSON-LD parse error:', e.message);
     }
-}
 
-// Canonical URL fallback: <link rel="canonical" href="...">
-// Some pages do not expose a canonical in JSON-LD but do in the <head>.
-const canonicalLinkMatch = html.match(/<link\s+[^>]*rel=["']canonical["'][^>]*href=["']([^"']+)["'][^>]*>/i);
-if (canonicalLinkMatch) {
-    details.canonicalUrl = decodeText(canonicalLinkMatch[1]);
-}
-
-// ✅ FALLBACK: If contentUrl is missing, try to find video URL in the page
-if (!details.videoUrl || details.videoUrl === '#') {
-    const videoSrcMatch = html.match(/<video[^>]*src="([^"]+)"/);
-    if (videoSrcMatch) {
-        details.videoUrl = videoSrcMatch[1];
+    const canonicalLinkMatch = html.match(/<link\s+[^>]*rel=["']canonical["'][^>]*href=["']([^"']+)["'][^>]*>/i);
+    if (canonicalLinkMatch) {
+        details.canonicalUrl = decodeText(canonicalLinkMatch[1]);
     }
-}
 
-// Format duration
-details.duration = formatDuration(details.duration);
+    if (!details.videoUrl || details.videoUrl === '#') {
+        const videoSrcMatch = html.match(/<video[^>]*src="([^"]+)"/);
+        if (videoSrcMatch) details.videoUrl = videoSrcMatch[1];
+    }
+
+    details.duration = formatDuration(details.duration);
     
-    // Extract tags
     const tagsMatch = html.match(/<div class="metadata-row video-tags">.*?<\/div>/s);
     if (tagsMatch) {
         const tagRegex = /<a class="is-keyword"[^>]*>([^<]+)<\/a>/g;
@@ -943,123 +866,97 @@ details.duration = formatDuration(details.duration);
         }
     }
     
-    // Extract related videos - WITH PROPER THUMBNAIL EXTRACTION
-const relatedMatch = html.match(/var video_related=\[(.*?)\];/s);
-if (relatedMatch) {
-    try {
-        const videoObjects = relatedMatch[1].match(/\{[^}]*\}/g);
-        const seenIds = new Set(); // ✅ Deduplicate
-        
-        if (videoObjects) {
-            for (const objStr of videoObjects) {
-                try {
-                    const urlMatch = objStr.match(/"u":"([^"]+)"/);
-                    const relUrl = urlMatch ? urlMatch[1].replace(/\\/g, '') : '';  // strip JSON backslashes
-                    const titleMatch = objStr.match(/"t":"([^"]+)"/);
-                    const durationMatch = objStr.match(/"d":"([^"]+)"/);
-                    const viewsMatch = objStr.match(/"n":"([^"]+)"/);
-                    const ratingMatch = objStr.match(/"r":"([^"]+)"/);
-                    const uploaderMatch = objStr.match(/"p":"([^"]+)"/);
-                    
-                    // ✅ FIX: Extract thumbnail from MULTIPLE sources
-                    let thumbnail = '';
-                    
-                    // Try 'i' (main thumbnail)
-                    const thumbMatch = objStr.match(/"i":"([^"]+)"/);
-                    if (thumbMatch) {
-                        thumbnail = thumbMatch[1];
-                    }
-                    
-                    // If 'i' is missing or looks like a placeholder, try 'il' (listing thumbnail)
-                    if (!thumbnail || thumbnail.includes('undefined') || thumbnail.includes('null')) {
-                        const thumbListingMatch = objStr.match(/"il":"([^"]+)"/);
-                        if (thumbListingMatch) {
-                            thumbnail = thumbListingMatch[1];
+    const relatedMatch = html.match(/var video_related=\[(.*?)\];/s);
+    if (relatedMatch) {
+        try {
+            const videoObjects = relatedMatch[1].match(/\{[^}]*\}/g);
+            const seenIds = new Set();
+            
+            if (videoObjects) {
+                for (const objStr of videoObjects) {
+                    try {
+                        const urlMatch = objStr.match(/"u":"([^"]+)"/);
+                        const relUrl = urlMatch ? urlMatch[1].replace(/\\/g, '') : '';
+                        const titleMatch = objStr.match(/"t":"([^"]+)"/);
+                        const durationMatch = objStr.match(/"d":"([^"]+)"/);
+                        const viewsMatch = objStr.match(/"n":"([^"]+)"/);
+                        const ratingMatch = objStr.match(/"r":"([^"]+)"/);
+                        const uploaderMatch = objStr.match(/"p":"([^"]+)"/);
+                        
+                        let thumbnail = '';
+                        const thumbMatch = objStr.match(/"i":"([^"]+)"/);
+                        if (thumbMatch) thumbnail = thumbMatch[1];
+                        
+                        if (!thumbnail || thumbnail.includes('undefined') || thumbnail.includes('null')) {
+                            const m = objStr.match(/"il":"([^"]+)"/);
+                            if (m) thumbnail = m[1];
                         }
-                    }
-                    
-                    // If still missing, try 'if' (fallback)
-                    if (!thumbnail || thumbnail.includes('undefined') || thumbnail.includes('null')) {
-                        const thumbFallbackMatch = objStr.match(/"if":"([^"]+)"/);
-                        if (thumbFallbackMatch) {
-                            thumbnail = thumbFallbackMatch[1];
+                        if (!thumbnail || thumbnail.includes('undefined') || thumbnail.includes('null')) {
+                            const m = objStr.match(/"if":"([^"]+)"/);
+                            if (m) thumbnail = m[1];
                         }
-                    }
-                    
-                    // If still missing, try 'ip' (preview)
-                    if (!thumbnail || thumbnail.includes('undefined') || thumbnail.includes('null')) {
-                        const thumbPreviewMatch = objStr.match(/"ip":"([^"]+)"/);
-                        if (thumbPreviewMatch) {
-                            thumbnail = thumbPreviewMatch[1];
+                        if (!thumbnail || thumbnail.includes('undefined') || thumbnail.includes('null')) {
+                            const m = objStr.match(/"ip":"([^"]+)"/);
+                            if (m) thumbnail = m[1];
                         }
-                    }
-                    
-                    // If still missing, try 'mu' (mobile)
-                    if (!thumbnail || thumbnail.includes('undefined') || thumbnail.includes('null')) {
-                        const thumbMobileMatch = objStr.match(/"mu":"([^"]+)"/);
-                        if (thumbMobileMatch) {
-                            thumbnail = thumbMobileMatch[1];
+                        if (!thumbnail || thumbnail.includes('undefined') || thumbnail.includes('null')) {
+                            const m = objStr.match(/"mu":"([^"]+)"/);
+                            if (m) thumbnail = m[1];
                         }
-                    }
-                    
-                    // ✅ Clean up the thumbnail URL
-                    if (thumbnail) {
-                        // Remove backslashes
-                        thumbnail = thumbnail.replace(/\\/g, '');
-                        // Ensure it's a full URL
-                        if (!thumbnail.startsWith('http')) {
-                            // If it starts with //, add https:
-                            if (thumbnail.startsWith('//')) {
-                                thumbnail = `https:${thumbnail}`;
-                            } else {
-                                // If it's a relative path, add domain
-                                thumbnail = `${BASE_ORIGIN}${thumbnail}`;
+                        
+                        if (thumbnail) {
+                            thumbnail = thumbnail.replace(/\\/g, '');
+                            if (!thumbnail.startsWith('http')) {
+                                if (thumbnail.startsWith('//')) {
+                                    thumbnail = `https:${thumbnail}`;
+                                } else {
+                                    thumbnail = `${BASE_ORIGIN}${thumbnail}`;
+                                }
                             }
                         }
-                    }
-                    
-                    if (titleMatch) {
-                        // ✅ Deduplicate
-                        const videoId = relUrl ? relUrl.split('/').pop() : '';
-                        if (seenIds.has(videoId)) continue;
-                        seenIds.add(videoId);
                         
-                        let fullUrl = relUrl || '#';
-                        if (fullUrl && !fullUrl.startsWith('http')) {
-                            fullUrl = `${VIDEO_ORIGIN}${fullUrl}`;
+                        if (titleMatch) {
+                            const videoId = relUrl ? relUrl.split('/').pop() : '';
+                            if (seenIds.has(videoId)) continue;
+                            seenIds.add(videoId);
+                            
+                            let fullUrl = relUrl || '#';
+                            if (fullUrl && !fullUrl.startsWith('http')) {
+                                fullUrl = `${VIDEO_ORIGIN}${fullUrl}`;
+                            }
+                            // Clean related video URLs so they match the working short format
+                            if (fullUrl && fullUrl !== '#') {
+                                fullUrl = cleanVideoUrl(fullUrl, decodeText(titleMatch[1].trim()));
+                            }
+                            
+                            details.relatedVideos.push({
+                                url: fullUrl,
+                                thumbnail: thumbnail || '',
+                                title: decodeText(titleMatch[1].trim()),
+                                duration: durationMatch ? durationMatch[1] : '00:00',
+                                views: viewsMatch ? viewsMatch[1] : '208',
+                                rating: ratingMatch ? ratingMatch[1] : '100%',
+                                uploader: uploaderMatch ? decodeText(uploaderMatch[1].trim()) : 'The Naughty'
+                            });
                         }
-                        
-                        details.relatedVideos.push({
-                            url: fullUrl,
-                            thumbnail: thumbnail || '',
-                            title: decodeText(titleMatch[1].trim()),
-                          duration: durationMatch ? durationMatch[1] : '00:00',
-                            views: viewsMatch ? viewsMatch[1] : '208',
-                            rating: ratingMatch ? ratingMatch[1] : '100%',
-                            uploader: uploaderMatch ? decodeText(uploaderMatch[1].trim()) : 'The Naughty'
-                        });
+                    } catch (e) {
+                        console.error('Error parsing related video:', e.message);
                     }
-                } catch (e) {
-                    console.error('Error parsing related video:', e.message);
                 }
             }
+        } catch (e) {
+            console.error('Error parsing related videos:', e.message);
         }
-    } catch (e) {
-        console.error('Error parsing related videos:', e.message);
     }
-}
 
-// 🔎 Diagnostics
-debugLog(`📄 Parsed: title="${details.title}" | uploader=${details.uploader} | jsonLd=${jsonLdMatch ? 'yes' : 'NO'} | video=${describeMediaUrl(details.videoUrl)} | download=${details.downloadUrl && details.downloadUrl !== '#' ? 'yes' : 'NO'} | tags=${details.tags.length} | related=${details.relatedVideos.length}`);
-if (!details.videoUrl || details.videoUrl === '#') {
-    const pageTitle = (html.match(/<title[^>]*>([^<]*)<\/title>/i) || [])[1];
-    debugLog(`⚠️ NO VIDEO URL FOUND. Page <title>: "${pageTitle}" | html starts: ${String(html).slice(0, 300).replace(/\s+/g, ' ')}`);
-}
+    debugLog(`📄 Parsed: title="${details.title}" | uploader=${details.uploader} | jsonLd=${jsonLdMatch ? 'yes' : 'NO'} | video=${describeMediaUrl(details.videoUrl)} | download=${details.downloadUrl && details.downloadUrl !== '#' ? 'yes' : 'NO'} | tags=${details.tags.length} | related=${details.relatedVideos.length}`);
+    if (!details.videoUrl || details.videoUrl === '#') {
+        const pageTitle = (html.match(/<title[^>]*>([^<]*)<\/title>/i) || [])[1];
+        debugLog(`⚠️ NO VIDEO URL FOUND. Page <title>: "${pageTitle}" | html starts: ${String(html).slice(0, 300).replace(/\s+/g, ' ')}`);
+    }
 
-return details; // FIX: video details were never returned
+    return details;
 }
-
-// ----- SCRAPE FUNCTIONS -----
 
 async function scrapeHomepage() {
     try {
@@ -1097,7 +994,6 @@ async function scrapeSearch(query) {
 
 async function scrapeVideo(videoId) {
     try {
-        // Try to construct URL from video ID
         const videoUrl = `${URLS.VIDEO}${videoId}/`;
         const html = await fetchVideoPage(videoUrl);
         const details = scrapeVideoDetails(html);
@@ -1182,7 +1078,6 @@ async function downloadVideo(videoId, res) {
 // 7. 🗂️ EXPRESS SERVER SETUP
 // ============================================
 
-// ----- SERVERLESS REQUEST DEADLINE + LAZY CACHE CLEANUP -----
 app.use((req, res, next) => {
     debugLog(`Incoming request: ${req.method} ${req.path}`);
     cleanupCacheOnRequest();
@@ -1207,8 +1102,6 @@ app.use((req, res, next) => {
     requestContext.run({ controller, deadlineAt }, next);
 });
 
-// ----- SECURITY MIDDLEWARE -----
-
 app.use(helmet({
     contentSecurityPolicy: {
         directives: {
@@ -1216,14 +1109,12 @@ app.use(helmet({
             styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", "https://cdnjs.cloudflare.com"],
             scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'", "https://cdnjs.cloudflare.com"],
             fontSrc: ["'self'", "https://fonts.gstatic.com", "https://cdnjs.cloudflare.com"],
-            mediaSrc: ["'self'", "https:", "blob:"], // FIX: allow video from CDN
+            mediaSrc: ["'self'", "https:", "blob:"],
             imgSrc: ["'self'", "data:", "https:", "http:", "*"],
             connectSrc: ["'self'", "https://api.mangadex.org", "https://uploads.mangadex.org"]
         }
     }
 }));
-
-// ----- CORS -----
 
 app.use(cors({
     origin: '*',
@@ -1231,30 +1122,21 @@ app.use(cors({
     allowedHeaders: ['Content-Type', 'Accept']
 }));
 
-// ----- COMPRESSION -----
-
 app.use(compression());
-
-// ----- PARSING -----
-
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// ----- STATIC FILES -----
-// Vercel serves /public assets through its CDN. Express serves them locally only.
 const PUBLIC_DIR = path.join(__dirname, 'public');
 if (process.env.VERCEL !== '1') {
     app.use(express.static(PUBLIC_DIR));
     if (fs.existsSync(PATHS.TEMP)) app.use('/temp', express.static(PATHS.TEMP));
 }
 
-// ----- PUBLIC API RATE LIMITS ----
-// Only /api/v1 is rate-limited. Redis keeps limits consistent across Vercel instances.
 const API_RATE_LIMITS = {
     minute: { limit: 40, windowMs: 60 * 1000 },
     hour: { limit: 2500, windowMs: 60 * 60 * 1000 }
 };
-const apiRateBuckets = new Map(); // Local-development fallback only.
+const apiRateBuckets = new Map();
 let lastLocalRateCleanup = 0;
 const UPSTASH_REDIS_REST_URL = cleanEnv('UPSTASH_REDIS_REST_URL').replace(/\/+$/, '');
 const UPSTASH_REDIS_REST_TOKEN = cleanEnv('UPSTASH_REDIS_REST_TOKEN');
@@ -1288,9 +1170,8 @@ async function getSharedRateCounts(ip) {
         if (process.env.VERCEL === '1') {
             const error = new Error('Shared Redis credentials are not configured.');
             error.code = 'REDIS_NOT_CONFIGURED';
-            throw error; // apiRateLimit catches this and fails open on Vercel.
+            throw error;
         }
-        // Local development only: process-local fallback, not shared between instances.
         const now = Date.now();
         cleanupLocalRateBuckets(now);
         let record = apiRateBuckets.get(ip);
@@ -1362,7 +1243,6 @@ function logRedisRateLimitError(error) {
     const now = Date.now();
     if (now - lastRedisErrorAt < 60000) return;
     lastRedisErrorAt = now;
-    // Never log the Redis URL, token, visitor IP, or raw request headers.
     console.error('❌ Shared Upstash rate limiter unavailable; allowing this API request (fail-open).', {
         code: error.code || 'REDIS_ERROR',
         message: String(error.message || 'Unknown Redis error').slice(0, 300)
@@ -1414,25 +1294,19 @@ async function apiRateLimit(req, res, next) {
         }
         next();
     } catch (error) {
-        // Fail-open: Redis outages must not take down the public API.
         logRedisRateLimitError(error);
         res.set({ 'X-RateLimit-Status': 'unavailable', 'X-RateLimit-Backend': 'unavailable' });
         return next();
     }
 }
 
-// All JSON is pretty-printed globally; rate limiting remains scoped to /api/v1/*.
 app.use('/api/v1', apiRateLimit);
-
-// ----- DIRECTORY CREATION -----
 
 function ensureDirectories() {
     if (process.env.VERCEL === '1') return;
     const dirs = [PATHS.TEMP, PATHS.CACHE, PATHS.DOWNLOADS, PATHS.LOGS];
     dirs.forEach(dir => {
-        if (!fs.existsSync(dir)) {
-            fs.mkdirSync(dir, { recursive: true });
-        }
+        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
     });
 }
 
@@ -1440,11 +1314,6 @@ function ensureDirectories() {
 // 8. 🛣️ API ROUTES
 // ============================================
 
-// ============================================
-// 📊 IMPROVED HEALTH CHECK ENDPOINT
-// ============================================
-
-// Server start time (for uptime tracking)
 const SERVER_START_TIME = Date.now();
 
 app.get('/ping', (req, res) => {
@@ -1455,7 +1324,6 @@ app.get('/ping', (req, res) => {
     const uptimeHours = Math.floor(uptimeMinutes / 60);
     const uptimeDays = Math.floor(uptimeHours / 24);
 
-    // Format uptime in human-readable format
     let uptimeString = '';
     if (uptimeDays > 0) uptimeString += `${uptimeDays}d `;
     if (uptimeHours % 24 > 0) uptimeString += `${uptimeHours % 24}h `;
@@ -1463,8 +1331,7 @@ app.get('/ping', (req, res) => {
     if (uptimeSeconds % 60 > 0) uptimeString += `${uptimeSeconds % 60}s`;
     if (!uptimeString) uptimeString = '0s';
 
-    // Get time in UTC+1 (West Africa Time)
-    const nowUTC1 = new Date(now + (60 * 60 * 1000)); // UTC+1
+    const nowUTC1 = new Date(now + (60 * 60 * 1000));
     const timeUTC1 = nowUTC1.toISOString().replace('Z', '+01:00');
     const timeUTC1Formatted = nowUTC1.toLocaleString('en-US', {
         timeZone: 'Africa/Lagos',
@@ -1478,7 +1345,6 @@ app.get('/ping', (req, res) => {
         hour12: false
     });
 
-    // Get all available routes
     const routes = [
         { method: 'GET', path: '/ping', description: 'Health check' },
         { method: 'GET', path: '/api/home', description: 'Get homepage videos' },
@@ -1497,7 +1363,6 @@ app.get('/ping', (req, res) => {
         { method: 'GET', path: '/video', description: 'Video player page' }
     ];
 
-    // Get memory usage
     const memoryUsage = process.memoryUsage();
     const memory = {
         rss: `${Math.round(memoryUsage.rss / 1024 / 1024)} MB`,
@@ -1506,10 +1371,7 @@ app.get('/ping', (req, res) => {
         external: `${Math.round(memoryUsage.external / 1024 / 1024)} MB`
     };
 
-    // Get Node.js version
     const nodeVersion = process.version;
-
-    // Get platform info
     const platform = {
         os: process.platform,
         arch: process.arch,
@@ -1518,7 +1380,6 @@ app.get('/ping', (req, res) => {
         freeMemory: `${Math.round(require('os').freemem() / 1024 / 1024 / 1024)} GB`
     };
 
-    // Build response
     const response = {
         status: '🟢 alive',
         timestamp: {
@@ -1549,12 +1410,10 @@ app.get('/ping', (req, res) => {
         endpoints: routes
     };
 
-    // Pretty print JSON response
     res.setHeader('Content-Type', 'application/json');
     res.status(200).json(response);
 });
 
-// ----- PUBLIC URL SAFETY + SHARED VIDEO-BY-URL PROCESSING -----
 function validatePublicVideoUrl(rawUrl) {
     if (typeof rawUrl !== 'string' || !rawUrl.trim() || rawUrl.length > 128) {
         const error = new Error('A valid video page URL is required (maximum 128 characters).');
@@ -1582,8 +1441,6 @@ function validatePublicVideoUrl(rawUrl) {
         throw error;
     }
 
-    // Use the application's already-normalized environment-backed allowlist.
-    // This avoids parsing SUPPORTED_DOMAINS differently from the website.
     if (!isSupportedHost(parsed.toString())) {
         const error = new Error(`Unsupported video domain: ${parsed.hostname}`);
         error.status = 400;
@@ -1601,8 +1458,6 @@ function validatePublicVideoUrl(rawUrl) {
 }
 
 async function fetchSupportedVideoPage(startUrl) {
-    // Preserve the public API's redirect protection. Every redirect destination
-    // must also pass the same environment-backed SUPPORTED_DOMAINS check.
     let currentUrl = validatePublicVideoUrl(startUrl);
     for (let hop = 0; hop <= 5; hop++) {
         const response = await axios.get(currentUrl, {
@@ -1627,16 +1482,14 @@ async function fetchSupportedVideoPage(startUrl) {
     throw new Error('Unable to follow source redirects safely.');
 }
 
-// Match the working Render behavior: the website and public API share the same
-// URL cleaning, fetching, cache and scraping path. SUPPORTED_DOMAINS enforcement
-// remains opt-in (false by default), rather than being silently forced on Vercel.
-//
-// Fallback chain (in order, first success wins):
-//   1. The URL exactly as received (after cleanUrlForScraping).
-//   2. swapToVideoHost() — alternate host, same path (existing behaviour).
-//   3. The page's own declared canonical URL (JSON-LD @id/url or <link rel="canonical">).
-//   4. VIDEO_URL + videoId + "/" — id-based canonical rebuild.
-// The original URL is always preserved in details.requestedUrl for diagnostics.
+// Fallback chain:
+//   1. URL as received (cleaned)
+//   2. Same-host short slug URL  e.g. https://www.thnxxvideos.me/video-<id>/<slug>
+//   3. Same-host short ID URL    e.g. https://www.thnxxvideos.me/video-<id>/
+//   4. VIDEO_URL host short slug / ID URL
+//   5. swapToVideoHost()
+//   6. Page-declared canonical URL (if any attempt returned HTML with one)
+// First candidate that yields a real playable videoUrl wins.
 async function getVideoDetailsByUrl(rawUrl, options = {}) {
     if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
         const error = new Error('Video URL required');
@@ -1645,67 +1498,62 @@ async function getVideoDetailsByUrl(rawUrl, options = {}) {
     }
 
     const incomingUrl = rawUrl.trim();
-    let videoUrl = cleanUrlForScraping(incomingUrl);
+    const cleanedIncoming = cleanUrlForScraping(incomingUrl);
     const fetchPage = options.fetchPage || fetchVideoPage;
 
-    // Preserve Render's optional strict-domain check. It is disabled by default.
-    if (ENFORCE_DOMAIN_CHECK && !isSupportedHost(videoUrl)) {
+    if (ENFORCE_DOMAIN_CHECK && !isSupportedHost(cleanedIncoming)) {
         const error = new Error('Unsupported video domain');
         error.status = 400;
         throw error;
     }
 
-    const cacheKey = getCacheKey('video-by-url', { url: videoUrl });
+    const cacheKey = getCacheKey('video-by-url', { url: cleanedIncoming });
     const cached = getCached(cacheKey);
     if (cached) {
         debugLog(`💾 Cache HIT | video=${describeMediaUrl(cached.videoUrl)}`);
         return cached;
     }
 
+    const candidates = buildVideoUrlCandidates(incomingUrl);
     let details = createEmptyVideoDetails();
-    let html = null;
+    let resolvedUrl = cleanedIncoming;
+    let lastError = null;
 
-    // ---- Attempt 1: the URL exactly as received ----
-    try {
-        html = await fetchPage(videoUrl);
-        details = scrapeVideoDetails(html);
-    } catch (err) {
-        debugLog(`Initial fetch failed for ${describeMediaUrl(videoUrl)}: ${err.message}`);
-    }
+    for (const candidate of candidates) {
+        try {
+            debugLog(`Trying candidate URL: ${describeMediaUrl(candidate)}`);
+            const html = await fetchPage(candidate);
+            const parsed = scrapeVideoDetails(html);
 
-    // ---- Fallback A: alternate host (existing behaviour) ----
-    if (!details.videoUrl || details.videoUrl === '#') {
-        const altUrl = swapToVideoHost(videoUrl);
-        if (altUrl && (!options.enforceSupportedHost || isSupportedHost(altUrl))) {
-            debugLog(`No video link on this host. Retrying on video host: ${describeMediaUrl(altUrl)}`);
-            try {
-                const html2 = await fetchPage(altUrl);
-                const details2 = scrapeVideoDetails(html2);
-                if (details2.videoUrl && details2.videoUrl !== '#') {
-                    details = details2;
-                    videoUrl = altUrl;
-                    debugLog('🔁 Retry succeeded - using video-host page');
-                } else {
-                    debugLog('🔁 Retry also had no video link');
-                }
-            } catch (retryErr) {
-                debugLog(`🔁 Alternate-host retry failed: ${retryErr.message}`);
+            if (parsed.videoUrl && parsed.videoUrl !== '#') {
+                details = parsed;
+                resolvedUrl = candidate;
+                debugLog(`🔁 Candidate succeeded: ${describeMediaUrl(candidate)}`);
+                break;
             }
+
+            // Keep canonical hint from fetched HTML for one final attempt
+            if (!details.canonicalUrl && parsed.canonicalUrl) {
+                details.canonicalUrl = parsed.canonicalUrl;
+            }
+        } catch (err) {
+            lastError = err;
+            debugLog(`Candidate failed (${describeMediaUrl(candidate)}): ${err.message}`);
         }
     }
 
-    // ---- Fallback B: the page's own declared canonical URL ----
+    // Final fallback: page-declared canonical URL
     if ((!details.videoUrl || details.videoUrl === '#') && details.canonicalUrl) {
-        const cleanedCanonical = cleanUrlForScraping(details.canonicalUrl);
-        if (cleanedCanonical && cleanedCanonical !== videoUrl &&
-            (!ENFORCE_DOMAIN_CHECK || isSupportedHost(cleanedCanonical))) {
+        const canonicalCandidate = cleanUrlForScraping(details.canonicalUrl);
+        if (canonicalCandidate && !candidates.includes(canonicalCandidate) &&
+            (!ENFORCE_DOMAIN_CHECK || isSupportedHost(canonicalCandidate))) {
             try {
-                debugLog(`Trying page-declared canonical: ${describeMediaUrl(cleanedCanonical)}`);
-                const htmlCanonical = await fetchPage(cleanedCanonical);
-                const detailsCanonical = scrapeVideoDetails(htmlCanonical);
-                if (detailsCanonical.videoUrl && detailsCanonical.videoUrl !== '#') {
-                    details = detailsCanonical;
-                    videoUrl = cleanedCanonical;
+                debugLog(`Trying page-declared canonical: ${describeMediaUrl(canonicalCandidate)}`);
+                const htmlCanonical = await fetchPage(canonicalCandidate);
+                const parsedCanonical = scrapeVideoDetails(htmlCanonical);
+                if (parsedCanonical.videoUrl && parsedCanonical.videoUrl !== '#') {
+                    details = parsedCanonical;
+                    resolvedUrl = canonicalCandidate;
                     debugLog('🔁 Canonical retry succeeded');
                 }
             } catch (canonicalErr) {
@@ -1714,38 +1562,21 @@ async function getVideoDetailsByUrl(rawUrl, options = {}) {
         }
     }
 
-    // ---- Fallback C: rebuild canonical URL from the video ID ----
-    if (!details.videoUrl || details.videoUrl === '#') {
-        const videoId = getVideoIdFromUrl(videoUrl);
-        if (videoId) {
-            const idBasedUrl = `${URLS.VIDEO}${videoId}/`;
-            if (idBasedUrl !== videoUrl) {
-                try {
-                    debugLog(`Trying video-ID canonical: ${describeMediaUrl(idBasedUrl)}`);
-                    const htmlId = await fetchPage(idBasedUrl);
-                    const detailsId = scrapeVideoDetails(htmlId);
-                    if (detailsId.videoUrl && detailsId.videoUrl !== '#') {
-                        details = detailsId;
-                        videoUrl = idBasedUrl;
-                        debugLog('🔁 Video-ID retry succeeded');
-                    }
-                } catch (idErr) {
-                    debugLog(`Video-ID retry failed: ${idErr.message}`);
-                }
-            }
-        }
+    // If still empty after all candidates, surface the last error only if we
+    // have no scraped metadata at all.
+    if ((!details.videoUrl || details.videoUrl === '#') && !details.title) {
+        if (lastError) debugLog(`All candidates failed. Last error: ${lastError.message}`);
     }
 
-    details.id = getVideoIdFromUrl(videoUrl) || 'unknown';
-    details.url = videoUrl;
-    details.requestedUrl = incomingUrl;   // preserved for diagnostics
+    details.id = getVideoIdFromUrl(resolvedUrl) || getVideoIdFromUrl(incomingUrl) || 'unknown';
+    details.url = resolvedUrl;
+    details.requestedUrl = incomingUrl;
+
     setCached(cacheKey, details);
     return details;
 }
 
 async function getPublicVideoDetails(rawUrl) {
-    // Match Render exactly: the public API uses the same configured source-fetch
-    // behavior as /api/video/by-url. Do not impose a separate allowlist here.
     const details = await getVideoDetailsByUrl(String(rawUrl || ''), {
         fetchPage: fetchVideoPage
     });
@@ -1815,7 +1646,6 @@ function getSignedUrlExpiry(url) {
         const parsed = new URL(url);
         const expiryNames = ['expires', 'expiry', 'expires_at', 'exp', 'e'];
 
-        // Prefer an explicitly named expiry query parameter when the CDN provides one.
         for (const name of expiryNames) {
             const value = parsed.searchParams.get(name);
             if (value && /^\d{10,13}$/.test(value.trim())) {
@@ -1826,7 +1656,6 @@ function getSignedUrlExpiry(url) {
             }
         }
 
-        // This CDN places the Unix expiry timestamp after the comma in `secure`.
         const secure = parsed.searchParams.get('secure') || '';
         const match = secure.match(/(?:^|,)\s*(\d{10,13})\s*$/);
         if (!match) return null;
@@ -1865,60 +1694,46 @@ app.get('/api/v1/download', async (req, res) => {
     }
 });
 
-// ----- HOME ROUTE -----
-
 app.get('/api/home', async (req, res) => {
     try {
         const cacheKey = getCacheKey('home');
         const cached = getCached(cacheKey);
         
-        if (cached) {
-            return res.json(cached);
-        }
+        if (cached) return res.json(cached);
         
         const data = await scrapeHomepage();
         setCached(cacheKey, data);
         res.json(data);
-        
     } catch (error) {
         console.error('❌ Home API error:', error.message);
         res.status(500).json({ error: 'Failed to fetch videos' });
     }
 });
 
-// ----- SEARCH ROUTE -----
-
 app.get('/api/search', async (req, res) => {
     try {
         const query = req.query.q || req.query.query;
-        
         if (!query || query.trim().length < 2) {
             return res.status(400).json({ error: 'Search query too short' });
         }
         
         const cacheKey = getCacheKey('search', { q: query });
         const cached = getCached(cacheKey);
-        
-        if (cached) {
-            return res.json(cached);
-        }
+        if (cached) return res.json(cached);
         
         const data = await scrapeSearch(query);
         setCached(cacheKey, data);
         res.json(data);
-        
     } catch (error) {
         console.error('❌ Search API error:', error.message);
         res.status(500).json({ error: 'Search failed' });
     }
 });
 
-// ===== VIDEO BY URL ROUTE (MUST COME FIRST!) =====
 app.get('/api/video/by-url', async (req, res) => {
     const t0 = Date.now();
     try {
         const incomingUrl = req.query.url;
-
         debugLog('━━━━━━━━━━ /api/video/by-url ━━━━━━━━━━');
         debugLog('Incoming URL param:', describeMediaUrl(incomingUrl));
 
@@ -1927,17 +1742,14 @@ app.get('/api/video/by-url', async (req, res) => {
         }
 
         const details = await getVideoDetailsByUrl(String(incomingUrl));
-        debugLog('Cleaned URL:', describeMediaUrl(details.url));
-
+        debugLog('Resolved URL:', describeMediaUrl(details.url));
         debugLog(`✅ Responding in ${Date.now() - t0}ms | id=${details.id} | video=${describeMediaUrl(details.videoUrl)}`);
 
-        // Test the CDN link in the background (does not delay the response).
         if (DEBUG_LOGS && details.videoUrl && details.videoUrl !== '#') {
             probeMediaUrl(details.videoUrl).catch(() => {});
         }
 
         res.json(details);
-
     } catch (error) {
         console.error('❌ Video by URL error:', error.message);
         debugLog(`❌ by-url FAILED after ${Date.now() - t0}ms: ${error.message}`);
@@ -1951,7 +1763,6 @@ app.get('/api/video/by-url', async (req, res) => {
     }
 });
 
-// ===== LOCAL-ONLY DEBUG ROUTE (never exposed on production deployments) =====
 app.get('/api/debug/video', async (req, res) => {
     if (!DEBUG_LOGS || process.env.VERCEL === '1' || process.env.NODE_ENV === 'production') {
         return res.status(404).json({ error: 'Not found' });
@@ -1962,6 +1773,7 @@ app.get('/api/debug/video', async (req, res) => {
         let videoUrl = req.query.url;
         if (!videoUrl) return res.status(400).json({ error: 'url required' });
 
+        report.candidates = buildVideoUrlCandidates(videoUrl);
         videoUrl = cleanUrlForScraping(videoUrl);
         report.cleanedUrl = videoUrl;
 
@@ -1995,69 +1807,45 @@ app.get('/api/debug/video', async (req, res) => {
     }
 });
 
-// ----- VIDEO DETAILS ROUTE (FALLBACK - COMES AFTER) -----
 app.get('/api/video/:id', async (req, res) => {
     try {
         const videoId = req.params.id;
-        
-        if (!videoId) {
-            return res.status(400).json({ error: 'Video ID required' });
-        }
+        if (!videoId) return res.status(400).json({ error: 'Video ID required' });
         
         const cacheKey = getCacheKey('video', { id: videoId });
         const cached = getCached(cacheKey);
-        
-        if (cached) {
-            return res.json(cached);
-        }
+        if (cached) return res.json(cached);
         
         const data = await scrapeVideo(videoId);
         setCached(cacheKey, data);
         res.json(data);
-        
     } catch (error) {
         console.error('❌ Video API error:', error.message);
         res.status(500).json({ error: 'Failed to load video' });
     }
 });
 
-// ----- STREAM ROUTE -----
-
 app.get('/api/stream/:id', async (req, res) => {
     try {
         const videoId = req.params.id;
-        
-        if (!videoId) {
-            return res.status(400).json({ error: 'Video ID required' });
-        }
-        
+        if (!videoId) return res.status(400).json({ error: 'Video ID required' });
         await streamVideo(videoId, res);
-        
     } catch (error) {
         console.error('❌ Stream error:', error.message);
         res.status(500).json({ error: 'Stream failed' });
     }
 });
 
-// ----- DOWNLOAD ROUTE -----
-
 app.get('/api/download/:id', async (req, res) => {
     try {
         const videoId = req.params.id;
-        
-        if (!videoId) {
-            return res.status(400).json({ error: 'Video ID required' });
-        }
-        
+        if (!videoId) return res.status(400).json({ error: 'Video ID required' });
         await downloadVideo(videoId, res);
-        
     } catch (error) {
         console.error('❌ Download error:', error.message);
         res.status(500).json({ error: 'Download failed' });
     }
 });
-
-// ----- CLEAR CACHE ROUTE -----
 
 app.post('/api/clear-cache', (req, res) => {
     if (process.env.NODE_ENV === 'production' || process.env.VERCEL === '1') {
@@ -2071,18 +1859,15 @@ app.post('/api/clear-cache', (req, res) => {
     }
 });
 
-// ----- CACHE STATUS ROUTE -----
-
 app.get('/api/cache-status', (req, res) => {
     if (process.env.NODE_ENV === 'production' || process.env.VERCEL === '1') {
         return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Not found' } });
     }
-    const status = {
+    res.json({
         size: cache.size,
         entries: Array.from(cache.keys()),
         ttl: CACHE.TTL / 60000 + ' minutes'
-    };
-    res.json(status);
+    });
 });
 
 // ============================================
@@ -2093,14 +1878,12 @@ const sendPublicPage = (filename, statusCode = 200) => (req, res) => {
     res.status(statusCode).sendFile(path.join(PUBLIC_DIR, filename));
 };
 
-// Explicit aliases. Keep /api exact so /api/config and other API endpoints remain JSON.
 app.get('/', sendPublicPage('index.html'));
 app.get(['/index', '/index.html'], sendPublicPage('index.html'));
 app.get(['/api', '/api.html', '/api-docs'], sendPublicPage('api.html'));
 app.get(['/video', '/video.html'], sendPublicPage('video.html'));
 app.get('/404', sendPublicPage('404.html', 404));
 
-// Unknown API paths must return JSON, never the website HTML fallback.
 app.use('/api', (req, res) => {
     res.status(404).json({
         success: false,
@@ -2112,7 +1895,6 @@ app.use('/api', (req, res) => {
     });
 });
 
-// Unknown website routes receive the branded 404 page and preserve the requested path.
 app.use((req, res) => {
     if (req.accepts('html')) {
         return res.status(404).sendFile(path.join(PUBLIC_DIR, '404.html'));
@@ -2127,8 +1909,6 @@ app.use((req, res) => {
 // 10. ⚠️ ERROR HANDLING
 // ============================================
 
-// ----- Global Error Handler -----
-
 app.use((err, req, res, next) => {
     console.error('❌ Server error:', err.stack || err.message);
     if (res.headersSent) return next(err);
@@ -2141,13 +1921,9 @@ app.use((err, req, res, next) => {
     });
 });
 
-// ----- Unhandled Rejection Handler -----
-
 process.on('unhandledRejection', (err) => {
     console.error('❌ Unhandled rejection:', err);
 });
-
-// ----- Uncaught Exception Handler -----
 
 process.on('uncaughtException', (err) => {
     console.error('❌ Uncaught exception:', err);
@@ -2159,10 +1935,7 @@ process.on('uncaughtException', (err) => {
 // ============================================
 
 function startServer() {
-    // Ensure local-development directories exist; Vercel uses its read-only deployment bundle.
     ensureDirectories();
-    
-    // Start server
     app.listen(PORT, () => {
         if (DEBUG_LOGS) {
             console.log('============================================');
@@ -2187,21 +1960,12 @@ function startServer() {
             console.log('   URL VALIDATION: SUPPORTED_DOMAINS allowlist enforced');
             console.log(`   DEBUG_LOGS:   ${DEBUG_LOGS ? 'ON (video logs + /api/debug/video)' : 'off'}`);
             console.log('============================================');
-            console.log('📖 Available routes:');
-            console.log('   GET  /ping or /health         - Health check');
-            console.log('   GET  /api/home       - Homepage videos');
-            console.log('   GET  /api/search     - Search videos');
-            console.log('   GET  /api/video/:id  - Video details');
-            console.log('   GET  /api/stream/:id - Stream video');
-            console.log('   GET  /api/download/:id - Download video');
-            console.log('============================================');
             console.log('👨‍💻 By Dev Zikky Tech');
             console.log('============================================');
         }
     });
 }
 
-// Export the Express app for Vercel; retain the existing local/Render startup.
 module.exports = app;
 if (process.env.VERCEL !== '1') {
     startServer();
